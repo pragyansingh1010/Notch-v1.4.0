@@ -29,10 +29,41 @@ public class Switcher : Window {
 
     /* ---------- the cards ---------- */
     class Card3 { public Wins.Win W; public readonly Spring X = S(), Y = S(), Z = S(), A = S(), R = S(), O = S(), E = S(); public Spring[] All; public GeometryModel3D Face, Rim; public ImageBrush Pic, Line; public readonly TranslateTransform3D Tr = new(); public readonly AxisAngleRotation3D Ay = new(new(0, 1, 0), 0), Az = new(new(0, 0, 1), 0); public double Wd, Ht; static Spring S() => new(0, 13, .84); public Card3() { All = new[] { X, Y, Z, A, R, O, E }; } }
-    readonly List<Card3> cards = new(); readonly Viewport3D view = new(); readonly Model3DGroup group = new(); readonly TextBlock name; readonly Border tag; readonly bool demo; bool leaving; TimeSpan last; readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(120) }; public int Frames; const double WW = 1380, HH = 690;
+    readonly List<Card3> cards = new(); readonly Viewport3D view = new(); readonly Model3DGroup group = new(); readonly TextBlock name; readonly Border tag;
+    /* ---------- the open hand the ring floats on ---------- */
+    readonly Model3DGroup hand = new(); readonly ImageBrush handPic; readonly Spring ho = new(0, 9, .82); readonly TranslateTransform3D handTr = new(0, -1.75, -2.5); readonly AxisAngleRotation3D handX = new(new(1, 0, 0), -66), handZ = new(new(0, 0, 1), 0); double clock; readonly bool demo; bool leaving; TimeSpan last; readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(120) }; public int Frames; const double WW = 1380, HH = 690;
     Switcher(bool show) {
         win?.Close(); win = this; demo = show; Title = "Switch windows"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = null; Topmost = true; ShowInTaskbar = false; ShowActivated = false; double k = Math.Min(1, Math.Min(SystemParameters.PrimaryScreenWidth / (WW + 40), SystemParameters.PrimaryScreenHeight / (HH + 90))); Width = WW * k; Height = HH * k; Left = (SystemParameters.PrimaryScreenWidth - Width) / 2 + Wins.Aside; Top = (SystemParameters.PrimaryScreenHeight - Height) / 2;
         var g = new Grid(); Content = g; view.Camera = new PerspectiveCamera(new(0, 0, 10), new(0, 0, -1), new(0, 1, 0), 40); view.ClipToBounds = false; group.Children.Add(new AmbientLight(Colors.White)); view.Children.Add(new ModelVisual3D { Content = group }); g.Children.Add(view); name = new TextBlock { FontFamily = Ui.Font, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Ui.B(Ui.FG), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 620 }; tag = new Border { Child = name, Padding = new(20, 9, 20, 11), CornerRadius = new(21), Background = Ui.B(Color.FromRgb(Ui.BG.R, Ui.BG.G, Ui.BG.B), .94), BorderBrush = Ui.B(Colors.White, .16), BorderThickness = new(1), HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, 14) }; g.Children.Add(tag);
+
+        // Build the hand model
+        double hw = 4.4, hh = 4.4;
+        var hMesh = new MeshGeometry3D {
+            Positions = new() { new(-hw, hh, 0), new(-hw, -hh, 0), new(hw, -hh, 0), new(hw, hh, 0) },
+            TriangleIndices = new() { 0, 1, 2, 0, 2, 3 },
+            TextureCoordinates = new() { new(0, 0), new(0, 1), new(1, 1), new(1, 0) }
+        };
+        var hd = new DrawingVisual();
+        using (var d = hd.RenderOpen()) {
+            var hr = new Rect(0, 0, 500, 500);
+            d.DrawRoundedRectangle(Ui.Grad(Ui.C("#3b3846"), Ui.C("#201e26")), null, hr, 120, 120);
+            // Draw a floating hand glyph/silhouette
+            var gp = new StreamGeometry();
+            using (var ctx = gp.Open()) {
+                ctx.BeginFigure(new Point(250, 420), true, true);
+                ctx.PolyLineTo(new[] { new Point(190, 360), new Point(160, 280), new Point(160, 220), new Point(190, 220), new Point(205, 300), new Point(220, 180), new Point(245, 180), new Point(255, 300), new Point(270, 160), new Point(295, 160), new Point(310, 300), new Point(325, 200), new Point(345, 210), new Point(335, 330), new Point(310, 420) }, true, true);
+            }
+            gp.Freeze();
+            d.DrawGeometry(Ui.B(Colors.White, .15), new Pen(Ui.B(Colors.White, .35), 6), gp);
+        }
+        var hBmp = new RenderTargetBitmap(500, 500, 96, 96, PixelFormats.Pbgra32); hBmp.Render(hd); hBmp.Freeze();
+        handPic = new ImageBrush(hBmp) { ViewportUnits = BrushMappingMode.RelativeToBoundingBox };
+        RenderOptions.SetBitmapScalingMode(handPic, BitmapScalingMode.HighQuality);
+        var hTg = new Transform3DGroup { Children = { new RotateTransform3D(handZ, new Point3D(0, 0, 0)), new RotateTransform3D(handX, new Point3D(0, 0, 0)), handTr } };
+        var handModel = new GeometryModel3D(hMesh, new DiffuseMaterial(handPic)) { BackMaterial = new DiffuseMaterial(handPic), Transform = hTg };
+        hand.Children.Add(handModel);
+        var handVis = new ModelVisual3D { Content = hand };
+        view.Children.Add(handVis);
         foreach (var w in list) Add(w); Aim(); foreach (var c in cards) { foreach (var s in c.All) s.V = s.Target; c.O.V = 0; c.Z.V -= 1.6; } Opacity = 1; SourceInitialized += (_, _) => Native.Ex(new WindowInteropHelper(this).Handle, Native.ToolWindow | Native.NoActivate, true); Loaded += (_, _) => { CompositionTarget.Rendering += Frame; Shoot(); if (!demo && Wins.Pretend == null) watch.Start(); }; Closed += (_, _) => { watch.Stop(); CompositionTarget.Rendering -= Frame; if (win == this) win = null; };
         watch.Tick += (_, _) => { if (!leaving && held && (Native.GetAsyncKeyState(0x12) & 0x8000) == 0) { held = false; End(true); } }; view.MouseLeftButtonUp += (_, e) => { if (VisualTreeHelper.HitTest(view, e.GetPosition(view)) is RayMeshGeometry3DHitTestResult r && cards.FindIndex(c => c.Face == r.ModelHit || c.Rim == r.ModelHit) is var i and >= 0) Pick(i); };
     }
@@ -59,10 +90,22 @@ public class Switcher : Window {
             c.X.Target = x; c.Y.Target = y + .12; c.Z.Target = z; c.A.Target = a; c.R.Target = r; c.O.Target = leaving ? 0 : o; c.E.Target = f == 0 ? 1 : 0;
         }
         if (sel < cards.Count) name.Text = cards[sel].W.Title;
+        // Hand target visibility only in Ring style
+        ho.Target = Cfg.I.AltStyle == 0 && !leaving ? 1 : 0;
     }
-    public void Leave() { if (leaving) return; leaving = true; IsHitTestVisible = false; foreach (var c in cards) { c.O.Target = 0; c.O.W = 24; c.E.Target = 0; c.E.W = 24; } tag.Opacity = 0; Task.Delay(190).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(Close))); }
+    public void Leave() { if (leaving) return; leaving = true; IsHitTestVisible = false; ho.Target = 0; ho.W = 24; foreach (var c in cards) { c.O.Target = 0; c.O.W = 24; c.E.Target = 0; c.E.W = 24; } tag.Opacity = 0; Task.Delay(190).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(Close))); }
     void Frame(object s, EventArgs e) {
-        var t = ((RenderingEventArgs)e).RenderingTime; if (t == last) return; double dt = last == TimeSpan.Zero ? .016 : Math.Min(.04, (t - last).TotalSeconds); last = t; Frames++; foreach (var c in cards) { foreach (var p in c.All) p.Step(dt); c.Tr.OffsetX = c.X.V; c.Tr.OffsetY = c.Y.V; c.Tr.OffsetZ = c.Z.V; c.Ay.Angle = c.A.V; c.Az.Angle = c.R.V; double o = Math.Clamp(c.O.V, 0, 1); if (Math.Abs(c.Pic.Opacity - o) > .003) c.Pic.Opacity = o; double l = Math.Clamp(c.E.V, 0, 1) * o; if (Math.Abs(c.Line.Opacity - l) > .003) c.Line.Opacity = l; }
+        var t = ((RenderingEventArgs)e).RenderingTime; if (t == last) return; double dt = last == TimeSpan.Zero ? .016 : Math.Min(.04, (t - last).TotalSeconds); last = t; Frames++;
+        clock += dt;
+        ho.Step(dt);
+        if (handPic != null) {
+            double hOp = Math.Clamp(ho.V, 0, 1);
+            if (Math.Abs(handPic.Opacity - hOp) > .003) handPic.Opacity = hOp;
+            // Gentle hovering breathing movement for the floating effect
+            handTr.OffsetY = -1.75 + Math.Sin(clock * 2.2) * .08;
+            handZ.Angle = Math.Sin(clock * 1.5) * 3;
+        }
+        foreach (var c in cards) { foreach (var p in c.All) p.Step(dt); c.Tr.OffsetX = c.X.V; c.Tr.OffsetY = c.Y.V; c.Tr.OffsetZ = c.Z.V; c.Ay.Angle = c.A.V; c.Az.Angle = c.R.V; double o = Math.Clamp(c.O.V, 0, 1); if (Math.Abs(c.Pic.Opacity - o) > .003) c.Pic.Opacity = o; double l = Math.Clamp(c.E.V, 0, 1) * o; if (Math.Abs(c.Line.Opacity - l) > .003) c.Line.Opacity = l; }
         var want = cards.OrderBy(c => c.Z.V).ToList(); for (int i = 0; i < want.Count; i++) if (group.Children[1 + i * 2] != want[i].Face) { while (group.Children.Count > 1) group.Children.RemoveAt(1); foreach (var c in want) { group.Children.Add(c.Face); group.Children.Add(c.Rim); } break; }
     }
     /* ---------- pictures of the windows ---------- */
