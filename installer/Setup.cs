@@ -16,7 +16,7 @@ static class Setup {
 
     [STAThread] static int Main(string[] a) {
         Application.EnableVisualStyles(); bool first; using (var one = new Mutex(true, Name + ".Setup", out first)) {
-            if (!first) return 0; bool pack = Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("app.zip");
+            if (!first) return 0; bool pack = IsInstaller();
             if (!pack && a.Length == 0) { // Windows cannot delete a program that is running, so a copy outside the folder does the work.
                 one.ReleaseMutex(); one.Close(); var t = Path.Combine(Path.GetTempPath(), "NOTCHBOOK-Uninstall.exe"); File.Copy(Application.ExecutablePath, t, true); Process.Start(new ProcessStartInfo(t, "/remove") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() }); return 0;
             }
@@ -24,14 +24,52 @@ static class Setup {
         }
     }
 
+#if ONLINE
+    const double DownloadShare = .65;
+    static bool IsInstaller() { return true; }
+    static Stream OpenPackage(Action<double> tell) {
+        const string root = "https://raw.githubusercontent.com/pragyansingh1010/Notch-v1.4.0/9366ddf588300ff106fea0e263a82b5da73ffb8d/windows-x64/";
+        const string expected = "c2f9a42ac36bf2375bdb1d79f830709a4d183fa42a79f554fe21bd0429c23dea";
+        const int total = 82368976;
+        var data = new MemoryStream(total);
+        var buffer = new byte[65536];
+        System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+        for (int i = 0; i < 10; i++) {
+            var req = System.Net.WebRequest.Create(root + "part" + i.ToString("D2", System.Globalization.CultureInfo.InvariantCulture));
+            req.Timeout = 90000;
+            using (var response = req.GetResponse())
+            using (var input = response.GetResponseStream()) {
+                int n;
+                while ((n = input.Read(buffer, 0, buffer.Length)) > 0) {
+                    if (data.Length + n > total) throw new IOException("Unexpected package size.");
+                    data.Write(buffer, 0, n);
+                    tell(DownloadShare * data.Length / total);
+                }
+            }
+        }
+        data.Position = 0;
+        using (var hash = System.Security.Cryptography.SHA256.Create()) {
+            string actual = BitConverter.ToString(hash.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
+            if (data.Length != total || actual != expected) throw new IOException("Package verification failed.");
+        }
+        data.Position = 0;
+        return data;
+    }
+#else
+    const double DownloadShare = 0;
+    static bool IsInstaller() { return Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("app.zip"); }
+    static Stream OpenPackage(Action<double> tell) { return Assembly.GetExecutingAssembly().GetManifestResourceStream("app.zip"); }
+#endif
+
     static void Install(Action<double> tell) {
         string fresh = Folder + ".new", old = Folder + ".old"; Wipe(fresh); Wipe(old); Directory.CreateDirectory(fresh); string root = Path.GetFullPath(fresh) + "\\";
         try {
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.zip")) using (var z = new ZipArchive(s)) {
+            using (var s = OpenPackage(tell)) using (var z = new ZipArchive(s)) {
+                double start = DownloadShare;
                 long all = Math.Max(1, z.Entries.Sum(e => e.Length)), done = 0; var b = new byte[1 << 17];
                 foreach (var e in z.Entries) {
                     var f = Path.GetFullPath(Path.Combine(fresh, e.FullName)); if (!f.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new IOException("The installer is damaged."); if (e.Name == "") { Directory.CreateDirectory(f); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(f)); using (var i = e.Open()) using (var o = File.Create(f)) { int n; while ((n = i.Read(b, 0, b.Length)) > 0) { o.Write(b, 0, n); done += n; tell(.9 * done / all); } }
+                    Directory.CreateDirectory(Path.GetDirectoryName(f)); using (var i = e.Open()) using (var o = File.Create(f)) { int n; while ((n = i.Read(b, 0, b.Length)) > 0) { o.Write(b, 0, n); done += n; tell(start + (.9 - start) * done / all); } }
                 }
             }
             CloseNotch(); if (Directory.Exists(Folder)) Again(() => Directory.Move(Folder, old));
@@ -73,7 +111,7 @@ class Window : Form {
     }
     int S(double v) { return (int)Math.Round(v * k); }
     void Go() {
-        ask = false; Failed = false; busy = true; at = shown = 0; names = new string[0]; title = install ? "Setting up NOTCHBOOK" : "Removing NOTCHBOOK"; line = install ? "The notch starts by itself in a moment." : "Putting things back."; Invalidate();
+        ask = false; Failed = false; busy = true; at = shown = 0; names = new string[0]; title = install ? "Setting up NOTCHBOOK" : "Removing NOTCHBOOK"; line = install ? "Please wait while setup prepares the app." : "Putting things back."; Invalidate();
         var t = new Thread(() => { Exception bad = null; try { work(v => at = v); } catch (Exception e) { bad = e; }
             Thread.Sleep(bad == null ? 700 : 0); BeginInvoke(new Action(() => { busy = false; if (bad == null) { if (install) { Close(); return; } title = "NOTCHBOOK is removed"; line = "Thanks for trying it."; names = new[] { "Close" }; if (Environment.GetEnvironmentVariable("NOTCHBOOK_SETUP_TEST") != null) Close(); } else { Failed = true; title = install ? "That didn't work" : "It could not be removed"; line = bad.Message; names = new[] { "Try again", "Close" }; if (Environment.GetEnvironmentVariable("NOTCHBOOK_SETUP_TEST") != null) { Console.Error.WriteLine(bad); Close(); } } Invalidate(); })); }); t.SetApartmentState(ApartmentState.STA); t.Start();
     }

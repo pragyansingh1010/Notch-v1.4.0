@@ -1,5 +1,7 @@
 # NOTCHBOOK
 
+**[Download NOTCHBOOK-Setup.exe for Windows x64](https://raw.githubusercontent.com/pragyansingh1010/Notch-v1.4.0/main/downloads/NOTCHBOOK-Setup.exe)** · v1.4.0 · [SHA-256](downloads/NOTCHBOOK-Setup.exe.sha256)
+
 A notch for Windows. It sits at the top of the screen with your music and the time, and opens into thirteen pages when you point at it: music with live lyrics, notifications, AI agents, files, clipboard, quick settings and more.
 
 ![The music page](docs/images/music.png)
@@ -12,7 +14,7 @@ Based on [NOTCHBOOK by saatwiksharma07](https://github.com/saatwiksharma07/NOTCH
 
 ## Get it
 
-**[Download NOTCHBOOK-Setup.exe](https://github.com/shikharsharmachd-coder/NOTCHBOOK-0.1/releases/latest/download/NOTCHBOOK-Setup.exe)** (80 MB) and open it. It installs in a few seconds and the notch starts by itself. There is nothing else to download, and it doesn't need an administrator.
+Open [NOTCHBOOK-Setup.exe](https://raw.githubusercontent.com/pragyansingh1010/Notch-v1.4.0/main/downloads/NOTCHBOOK-Setup.exe) while connected to the internet. The installer downloads about 82 MB from this repository, verifies the package checksum and installs the app for your Windows account. The .NET runtime is included. No administrator access is required.
 
 The installer isn't signed, so Windows may show a warning the first time. If you'd rather not run a downloaded program, [build it from the code](#build-it-yourself).
 
@@ -194,12 +196,14 @@ The phone features work over your own Wi-Fi. Agent progress is read from files a
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows.
 
 ```powershell
-git clone https://github.com/shikharsharmachd-coder/NOTCHBOOK-0.1
-cd NOTCHBOOK-0.1
+git clone https://github.com/pragyansingh1010/Notch-v1.4.0
+cd Notch-v1.4.0
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
-That makes `build\NOTCHBOOK-Setup.exe`. To try the app without installing it, run `build\app\NOTCHBOOK.exe`.
+This builds the offline installer. The smaller online edition uses the `ONLINE` compilation symbol and downloads a pinned package from the `installer-assets-v1.4.0` branch.
+
+The offline build produces `build\NOTCHBOOK-Setup.exe`. To try the app without installing it, run `build\app\NOTCHBOOK.exe`.
 
 ## What's in here
 
