@@ -1,0 +1,59 @@
+name: Release NOTCHBOOK for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-installer.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and check self-contained x64 installer
+        shell: powershell
+        run: |
+          .\installer\build.ps1
+          cd build
+          $file = 'NOTCHBOOK-Setup.exe'
+          $asm = [Reflection.Assembly]::LoadFile((Resolve-Path $file).Path)
+          $stream = $asm.GetManifestResourceStream('app.zip')
+          $zip = New-Object IO.Compression.ZipArchive($stream)
+          foreach ($name in 'NOTCHBOOK.exe','Uninstall.exe','coreclr.dll') {
+            if (!$zip.GetEntry($name)) { throw "Missing $name" }
+          }
+          $zip.Dispose()
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Set-Content "$file.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: build/NOTCHBOOK-Setup.exe*
+          retention-days: 3
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - name: Publish Windows installer and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c NOTCHBOOK-Setup.exe.sha256
+          gh release create v1.4.0 NOTCHBOOK-Setup.exe NOTCHBOOK-Setup.exe.sha256 --target "$GITHUB_SHA" --title "NOTCHBOOK 1.4.0 for Windows x64" --notes "Download NOTCHBOOK-Setup.exe to install for your Windows account. No separate .NET installation required. This installer is unsigned."
+          gh release download v1.4.0 -p NOTCHBOOK-Setup.exe -D verify
+          cmp NOTCHBOOK-Setup.exe verify/NOTCHBOOK-Setup.exe
